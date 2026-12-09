@@ -1,0 +1,20 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1796810041957,
+      "tag": "0000_handy_wraith",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796810045470,
+      "tag": "0001_no_overlap",
+      "breakpoints": true
+    }
+  ]
+}

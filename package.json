@@ -1,0 +1,43 @@
+{
+  "name": "pms-intern-lab",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "pnpm@12.16.1",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "turbo run dev --parallel",
+    "build": "turbo run build",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "db:generate": "pnpm --filter @pms/db generate",
+    "db:migrate": "pnpm --filter @pms/db migrate",
+    "db:seed": "pnpm --filter @pms/db seed",
+    "db:reset": "pnpm --filter @pms/db reset",
+    "api:dev": "pnpm --filter @pms/api dev",
+    "up": "docker compose up -d --wait",
+    "down": "docker compose down",
+    "bootstrap": "bash scripts/bootstrap.sh",
+    "demo": "bash scripts/demo.sh"
+  },
+  "devDependencies": {
+    "prettier": "^3.6.2",
+    "turbo": "^2.5.8",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4",
+    "drizzle-orm": "^0.44.7",
+    "postgres": "^3.4.7",
+    "@nestjs/common": "^11.1.6",
+    "@nestjs/core": "^11.1.6",
+    "@nestjs/platform-fastify": "^11.1.6",
+    "fastify": "^5.6.0",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2",
+    "zod": "^3.25.76",
+    "@pms/contracts": "workspace:*",
+    "@pms/db": "workspace:*",
+    "@pms/domain": "workspace:*"
+  }
+}
