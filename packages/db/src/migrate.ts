@@ -1,7 +1,7 @@
 import "./load-env"
 import path from "node:path"
 import { migrate } from "drizzle-orm/postgres-js/migrator"
-import { createDatabase } from "./index"
+import { createDatabase } from "./client"
 
 const url = process.env.DATABASE_URL ?? "postgres://pms:pms@localhost:5433/pms"
 

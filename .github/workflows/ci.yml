@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: pms
+          POSTGRES_PASSWORD: pms
+          POSTGRES_DB: pms
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U pms -d pms"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      DATABASE_URL: postgres://pms:pms@localhost:5433/pms
+      PROPERTY_TZ: Asia/Kolkata
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.16.1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Migrate and seed
+        run: |
+          pnpm db:migrate
+          pnpm db:seed
+
+      - name: Build web
+        run: pnpm --filter @pms/web build
+
+      - name: API smoke test
+        run: |
+          pnpm --filter @pms/api start &
+          for i in $(seq 1 40); do
+            if curl -sf http://localhost:4000/health > /dev/null; then break; fi
+            sleep 1
+          done
+          curl -sf http://localhost:4000/health
+          curl -sf http://localhost:4000/api/rooms > /dev/null
+          curl -sf "http://localhost:4000/api/bookings?from=2026-01-01&to=2026-12-31" > /dev/null
