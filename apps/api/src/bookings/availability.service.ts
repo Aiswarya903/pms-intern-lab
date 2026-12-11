@@ -27,7 +27,13 @@ export class AvailabilityService {
 
     const [stays, blocks] = await Promise.all([
       this.db
-        .select({ roomId: bookings.roomId, checkIn: bookings.checkIn, checkOut: bookings.checkOut })
+        .select({
+          roomId: bookings.roomId,
+          checkIn: bookings.checkIn,
+          checkOut: bookings.checkOut,
+          status: bookings.status,
+          holdExpiresAt: bookings.holdExpiresAt,
+        })
         .from(bookings)
         .where(and(inArray(bookings.roomId, ids), inArray(bookings.status, occupyingStatuses))),
       this.db
@@ -36,16 +42,28 @@ export class AvailabilityService {
         .where(inArray(roomBlocks.roomId, ids)),
     ])
 
+    const now = new Date()
+
     return eachNight(from, to).map((night) => {
       const day = { from: night, to: addDays(night, 1) }
-      const occupied = stays.filter(
-        (s) => s.roomId !== null && overlaps(day, { from: s.checkIn, to: s.checkOut }),
-      ).length
-      const blocked = blocks.filter((b) => overlaps(day, { from: b.startsOn, to: b.endsOn })).length
+      // A room is unavailable if it is either occupied or blocked. Count rooms,
+      // not reservations: a room with both must only be subtracted once, and an
+      // expired hold must not hold anything.
+      const busy = new Set<number>()
+
+      for (const stay of stays) {
+        if (stay.roomId === null) continue
+        if (stay.status === "hold" && stay.holdExpiresAt && stay.holdExpiresAt <= now) continue
+        if (overlaps(day, { from: stay.checkIn, to: stay.checkOut })) busy.add(stay.roomId)
+      }
+      for (const block of blocks) {
+        if (overlaps(day, { from: block.startsOn, to: block.endsOn })) busy.add(block.roomId)
+      }
+
       return {
         date: night,
         total: ids.length,
-        available: Math.max(0, ids.length - occupied - blocked),
+        available: Math.max(0, ids.length - busy.size),
       }
     })
   }

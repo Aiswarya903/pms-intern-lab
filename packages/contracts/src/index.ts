@@ -114,7 +114,12 @@ export type ChannelEvent = z.infer<typeof channelEvent>
 /* Front-desk actions                                                  */
 /* ------------------------------------------------------------------ */
 
-export const bookingActions = ["cancel", "check-in", "check-out", "no-show"] as const
+/** Fixed business constants. Do not invent different numbers. */
+export const MAX_STAY_NIGHTS = 30
+export const MAX_BOOKING_HORIZON_DAYS = 365
+export const HOLD_TTL_MINUTES = 30
+
+export const bookingActions = ["confirm", "cancel", "check-in", "check-out", "no-show"] as const
 export const bookingAction = z.enum(bookingActions)
 export type BookingAction = z.infer<typeof bookingAction>
 

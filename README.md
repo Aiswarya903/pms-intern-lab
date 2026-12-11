@@ -14,7 +14,8 @@ pnpm dev            # api :4000, bookings UI :5174, mock channel :4100
 pnpm demo           # reproduce the three seeded defects
 ```
 
-Open <http://localhost:5174>. Requires Node 24, pnpm 12, Docker.
+Open <http://localhost:5174>. Requires Node 22+ (24 recommended — see
+`.nvmrc`), pnpm 12, Docker.
 
 | Service | Port | What |
 |---|---|---|
@@ -30,7 +31,7 @@ Open <http://localhost:5174>. Requires Node 24, pnpm 12, Docker.
 | `packages/domain` | stay/date math, booking state machine — **contains a seeded bug (D1)** |
 | `packages/contracts` | zod schemas shared by API and web |
 | `packages/db` | Drizzle schema, migrations, seed |
-| `apps/api` | NestJS on Fastify. `bookings/` is the exercise |
+| `apps/api` | NestJS on Fastify. Bookings, availability, the channel webhook and room blocks are the exercise |
 | `apps/web` | React bookings board + test console |
 | `apps/mock-channel` | fake OTA: 10 scenarios, HMAC-signed webhooks |
 | `scripts/demo.sh` | proves D1, D2, D3 are live |
@@ -44,7 +45,12 @@ Open <http://localhost:5174>. Requires Node 24, pnpm 12, Docker.
 | D3 | `apps/api/src/bookings/booking.service.ts` | check-then-insert race → 500 instead of 409 |
 
 `pnpm test` is **red on purpose**: two unit tests in `packages/domain` fail
-until D1 is fixed. `TASKS.md` has the full list.
+until D1 is fixed. `TASKS.md` has the full list, the fixed constants, and the
+webhook status matrix.
+
+Two example API tests live in `apps/api/test/`. They boot the app in-process
+and skip themselves if Postgres is not reachable; run them after
+`pnpm bootstrap`.
 
 ## The test console
 

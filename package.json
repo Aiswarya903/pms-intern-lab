@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "packageManager": "pnpm@12.16.1",
   "engines": {
-    "node": ">=24"
+    "node": ">=22"
   },
   "scripts": {
     "dev": "pnpm -r --parallel run dev",

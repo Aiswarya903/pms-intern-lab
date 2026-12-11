@@ -41,7 +41,7 @@ export async function seed(url = process.env.DATABASE_URL ?? "postgres://pms:pms
       // stable across reseeds (the UI and the demo script depend on it).
       await tx.execute(sql`
         TRUNCATE TABLE booking_events, room_blocks, bookings, rooms, room_types,
-                       guests, channels, properties, channel_events, sync_log
+                       guests, channels, properties, channel_events, sync_log, idempotency_keys
         RESTART IDENTITY CASCADE
       `)
 
