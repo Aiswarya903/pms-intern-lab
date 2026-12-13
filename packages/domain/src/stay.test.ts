@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { overlaps } from "./stay"
+import { overlaps, isValidStay } from "./stay"
 
 const stay = (from: string, to: string) => ({ from, to })
 
@@ -20,4 +20,11 @@ describe("overlaps — half-open stays", () => {
   it("treats disjoint stays as free", () => {
     expect(overlaps(stay("2026-01-10", "2026-01-12"), stay("2026-01-14", "2026-01-16"))).toBe(false)
   })
+  it("rejects checkout before check-in", () => {
+  expect(isValidStay(stay("2026-01-12", "2026-01-10"))).toBe(false)
+})
+
+it("rejects same-day check-in and checkout", () => {
+  expect(isValidStay(stay("2026-01-12", "2026-01-12"))).toBe(false)
+})
 })

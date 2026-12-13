@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from "@nestjs/common"
-import { and, desc, eq, inArray, sql } from "drizzle-orm"
+import { and, desc, eq, sql} from "drizzle-orm"
 import type { CreateBookingInput, BookingStatus } from "@pms/contracts"
 import type { Database } from "@pms/db"
 import {
@@ -17,6 +17,7 @@ import { occupyingStatuses } from "@pms/domain"
 import { DomainError } from "../common/domain-error"
 import { DRIZZLE } from "../db.module"
 
+
 @Injectable()
 export class BookingService {
   private readonly logger = new Logger(BookingService.name)
@@ -32,15 +33,41 @@ export class BookingService {
    * ---------------------------------------------------------------------
    */
   async createBooking(input: CreateBookingInput) {
-    const property = await this.property()
+  const property = await this.property()
 
-    const channelCode = input.source === "walkin" ? "walkin" : "direct"
-    const channel = await this.channel(channelCode)
-    if (!channel) throw new DomainError("channel_unknown", "Channel not configured", 500)
+  const channelCode = input.source === "walkin" ? "walkin" : "direct"
+  const channel = await this.channel(channelCode)
 
-    // NOTE (defect #14): a guest row is inserted on every request, so the same
-    // person arriving twice becomes two guests.
-    const [guest] = await this.db
+  if (!channel) {
+    throw new DomainError(
+      "channel_unknown",
+      "Channel not configured",
+      500,
+    )
+  }
+
+  const bookingId = await this.db.transaction(async (tx) => {
+    const room = await this.findFreeRoom(
+      tx,
+      property.id,
+      input.roomTypeId,
+      input.checkIn,
+      input.checkOut,
+    )
+
+    if (!room) {
+      throw new DomainError(
+        "sold_out",
+        "No room of that category is free for those dates",
+        409,
+      )
+    }
+
+    const type = await tx.query.roomTypes.findFirst({
+      where: eq(roomTypes.id, input.roomTypeId),
+    })
+
+    const [guest] = await tx
       .insert(guests)
       .values({
         name: input.guest.name,
@@ -49,49 +76,111 @@ export class BookingService {
       })
       .returning()
 
-    const room = await this.findFreeRoom(property.id, input.roomTypeId, input.checkIn, input.checkOut)
-    if (!room) {
-      throw new DomainError("sold_out", "No room of that category is free for those dates", 409)
-    }
-
-    const type = await this.db.query.roomTypes.findFirst({
-      where: eq(roomTypes.id, input.roomTypeId),
-    })
-
     const holdExpiresAt = input.hold
-      ? new Date(Date.now() + Number(process.env.HOLD_TTL_MINUTES ?? 30) * 60_000)
+      ? new Date(
+          Date.now() +
+          Number(process.env.HOLD_TTL_MINUTES ?? 30) * 60_000,
+        )
       : null
 
-    const [booking] = await this.db
+    const [booking] = await tx
       .insert(bookings)
       .values({
         propertyId: property.id,
         roomId: room.id,
         roomTypeId: input.roomTypeId,
-        guestId: guest!.id,
+        guestId: guest.id,
         channelId: channel.id,
         checkIn: input.checkIn,
         checkOut: input.checkOut,
         status: input.hold ? "hold" : "confirmed",
         adults: input.adults,
         children: input.children,
-        rateCents: (type?.baseRateCents ?? 0) * nightsBetween(input.checkIn, input.checkOut),
+        rateCents:
+          (type?.baseRateCents ?? 0) *
+          nightsBetween(input.checkIn, input.checkOut),
         currency: property.currency,
         holdExpiresAt,
         notes: input.notes ?? null,
       })
       .returning()
 
-    await this.db.insert(bookingEvents).values({
-      bookingId: booking!.id,
+    await tx.insert(bookingEvents).values({
+      bookingId: booking.id,
       propertyId: property.id,
       type: "created",
       actor: input.source === "walkin" ? "front-desk" : "channel",
-      payload: { status: booking!.status, roomId: room.id },
+      payload: {
+        status: booking.status,
+        roomId: room.id,
+      },
     })
 
-    return this.getById(booking!.id)
+    return booking.id
+  })
+
+  return this.getById(bookingId)
+}
+private async findFreeRoom(
+  tx: any,
+  propertyId: number,
+  roomTypeId: number,
+  checkIn: string,
+  checkOut: string,
+): Promise<{ id: number } | null> {
+  const candidates = await tx
+    .select({ id: rooms.id })
+    .from(rooms)
+    .where(
+      and(
+        eq(rooms.propertyId, propertyId),
+        eq(rooms.roomTypeId, roomTypeId),
+      ),
+    );
+
+  const reqStart = new Date(checkIn).getTime();
+  const reqEnd = new Date(checkOut).getTime();
+
+  const rangesOverlap = (start: string | Date, end: string | Date) => {
+    const s = new Date(start).getTime();
+    const e = new Date(end).getTime();
+    return reqStart < e && s < reqEnd;
+  };
+
+  for (const candidate of candidates) {
+    const roomBookings = await tx
+      .select()
+      .from(bookings)
+      .where(eq(bookings.roomId, candidate.id));
+
+    const hasActiveBooking = roomBookings.some(
+      (b: any) =>
+        b.status !== "cancelled" && rangesOverlap(b.checkIn, b.checkOut),
+    );
+
+    if (hasActiveBooking) {
+      continue;
+    }
+
+    const blocks = await tx
+      .select()
+      .from(roomBlocks)
+      .where(eq(roomBlocks.roomId, candidate.id));
+
+    const hasMaintenanceBlock = blocks.some((block: any) =>
+      rangesOverlap(
+        block.startsAt ?? block.startDate ?? block.checkIn,
+        block.endsAt ?? block.endDate ?? block.checkOut,
+      ),
+    );
+
+    if (!hasMaintenanceBlock) {
+      return candidate;
+    }
   }
+
+  return null;
+}
 
   async list(filters: { from?: string; to?: string; status?: string }) {
     const where = []
@@ -150,46 +239,7 @@ export class BookingService {
   }
 
   /** Naive: fetch candidates, filter in memory with the (buggy) domain overlaps(). */
-  private async findFreeRoom(
-    propertyId: number,
-    roomTypeId: number,
-    checkIn: string,
-    checkOut: string,
-  ) {
-    const candidates = await this.db
-      .select()
-      .from(rooms)
-      .where(
-        and(
-          eq(rooms.propertyId, propertyId),
-          eq(rooms.roomTypeId, roomTypeId),
-          eq(rooms.status, "in_service"),
-        ),
-      )
-    if (candidates.length === 0) return null
-
-    const ids = candidates.map((c) => c.id)
-    const [stays, blocks] = await Promise.all([
-      this.db
-        .select({ roomId: bookings.roomId, checkIn: bookings.checkIn, checkOut: bookings.checkOut })
-        .from(bookings)
-        .where(and(inArray(bookings.roomId, ids), inArray(bookings.status, occupyingStatuses))),
-      this.db
-        .select({ roomId: roomBlocks.roomId, startsOn: roomBlocks.startsOn, endsOn: roomBlocks.endsOn })
-        .from(roomBlocks)
-        .where(inArray(roomBlocks.roomId, ids)),
-    ])
-
-    const wanted = { from: checkIn, to: checkOut }
-    return (
-      candidates.find((room) => {
-        const clash =
-          stays.some((s) => s.roomId === room.id && overlaps(wanted, { from: s.checkIn, to: s.checkOut })) ||
-          blocks.some((b) => b.roomId === room.id && overlaps(wanted, { from: b.startsOn, to: b.endsOn }))
-        return !clash
-      }) ?? null
-    )
-  }
+  
 
   private async property() {
     const [row] = await this.db.select().from(properties).limit(1)
